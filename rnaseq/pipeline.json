@@ -15,6 +15,7 @@
       "key": "sample",
       "files": ["fastq_1", "fastq_2"],
       "accepts": { "strandedness": ["auto", "reverse", "forward", "unstranded"] },
+      "prefill": { "strandedness": "auto" },
       "from_folder": "fastq",
       "columns": {
         "layout": { "if_present": { "column": "fastq_2", "then": "paired", "else": "single" } },

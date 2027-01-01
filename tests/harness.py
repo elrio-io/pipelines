@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ELRIO = os.environ.get("ELRIO", "elrio")
@@ -45,13 +47,15 @@ class Sandbox:
         subprocess.run(["docker", "rm", "-f", self.database], stdout=subprocess.DEVNULL)
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def elrio(self, *args, check=True):
-        """What elrio prints. With check, it must succeed."""
+    def _env(self):
         # The settings of whoever runs the tests could point at a shared database or S3.
         env = {k: v for k, v in os.environ.items() if not k.startswith("ELRIO")}
-        env.update(ELRIO_STORE=str(self.dir / "store"), ELRIO_DB=self.url)
+        return {**env, "ELRIO_STORE": str(self.dir / "store"), "ELRIO_DB": self.url}
+
+    def elrio(self, *args, check=True):
+        """What elrio prints. With check, it must succeed."""
         out = subprocess.run(
-            [ELRIO, *map(str, args)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            [ELRIO, *map(str, args)], env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
         if check and out.returncode != 0:
             raise AssertionError(f"elrio {' '.join(map(str, args))}:\n{out.stdout[-3000:]}\n{out.stderr[-3000:]}")
@@ -59,6 +63,31 @@ class Sandbox:
 
     def run(self, *args, check=True):
         return json.loads(self.elrio("run", *args, "--json", check=check))
+
+    def rows_from_folder(self, pipeline, folder):
+        """What the web form gets when it builds a samplesheet from a folder."""
+        serve = subprocess.Popen(
+            [ELRIO, "serve", "--allow-launch", "--listen", "127.0.0.1:0"],
+            env=self._env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        try:
+            said = []
+            for line in serve.stdout:
+                said.append(line)
+                if "listening on " in line:
+                    break
+            else:
+                raise AssertionError("elrio serve didn't start:\n" + "".join(said))
+            query = urllib.parse.urlencode({"pipeline": pipeline, "location": f"{folder}/"})
+            address = f"{line.split('listening on ')[1].strip()}/api/v1/tables/from-folder?{query}"
+            # Without the proxy that this computer may use for the internet.
+            web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with web.open(address, timeout=30) as answer:
+                return json.load(answer)
+        finally:
+            serve.terminate()
+            serve.wait(timeout=30)
+            serve.stdout.close()
 
     def output(self, run, step, name):
         return self.elrio("cat", run["steps"][step]["outputs"][name])

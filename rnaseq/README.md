@@ -123,6 +123,7 @@ liver_2,liver_2_L002_R1.fastq.gz,liver_2_L002_R2.fastq.gz,auto
   salmon works it out for each sample. If you know it, you can write `reverse`, `forward` or
   `unstranded`. **A wrong one loses most of the reads without an error.** When we wrote
   `forward` for a `reverse` sample, 3% of its reads were counted.
+  If the web form builds the samplesheet from a folder, it writes `auto` in every row.
 
 ### The genome and its genes
 
