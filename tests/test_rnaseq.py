@@ -136,6 +136,13 @@ class Rnaseq(unittest.TestCase):
         for tool in ("FastQC", "Trim Galore", "Salmon"):
             self.assertIn(tool, report)
 
+    def test_the_web_form_pairs_a_folders_files_and_starts_with_auto(self):
+        built = self.box.rows_from_folder("rnaseq", DATA)
+        self.assertEqual([r["key"] for r in built["rows"]], ["control_1", "control_2", "treated_1", "treated_2"])
+        self.assertEqual(built["unpaired"], [])
+        strandedness = next(c for c in built["columns"] if c["name"] == "strandedness")
+        self.assertEqual(strandedness.get("prefill"), "auto")
+
     def test_two_read_files_that_dont_belong_together_stop_their_sample(self):
         """They would be counted as pairs, and nothing else would show that the counts are wrong."""
         first, second = named("control_1", 1), named("control_1", 2)
