@@ -1,0 +1,2 @@
+# Checksums of the data matter; never convert line endings.
+test-data/** -text

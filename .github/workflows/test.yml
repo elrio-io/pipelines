@@ -1,0 +1,42 @@
+name: Test
+
+# Runs each pipeline on samples with known answers: with the newest release of elrio on
+# every change, and also with elrio's main branch on Mondays, so that a change to elrio
+# that breaks a pipeline is noticed before it is released.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 3 * * 1" # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: curl -fsSL https://github.com/elrio-io/elrio/releases/latest/download/install.sh | sh
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: elrio --version
+      - run: python3 -m unittest discover -v tests
+
+  elrio-main:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: elrio-io/elrio
+          path: elrio
+      - run: cargo build -p cli
+        working-directory: elrio
+      - run: python3 -m unittest discover -v tests
+        env:
+          ELRIO: ${{ github.workspace }}/elrio/target/debug/elrio

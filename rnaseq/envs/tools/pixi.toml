@@ -1,0 +1,15 @@
+# The programs that read sequences: the versions that nf-core/rnaseq 3.26.0 uses,
+# and gffread, which takes the place of RSEM for writing out the transcripts.
+[workspace]
+name = "rnaseq-tools"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "linux-aarch64"]
+# Only packages published at least 7 days before this was locked.
+exclude-newer = "2026-12-24"
+
+[dependencies]
+salmon = "1.10.3.*"
+trim-galore = "2.1.0.*"
+gffread = "0.12.7.*"
+fastqc = "0.12.1.*"
+python = "3.13.*"

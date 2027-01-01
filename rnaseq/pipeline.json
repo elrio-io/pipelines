@@ -1,0 +1,161 @@
+{
+  "scheme": 1,
+  "pipeline": "rnaseq",
+  "description": "Counts the RNA-seq reads of each gene in each sample, and checks the quality of the reads. It follows the salmon route of nf-core/rnaseq.",
+  "inputs": {
+    "genome": { "description": "The genome, as FASTA (.fa or .fa.gz). Ensembl calls it the primary assembly." },
+    "gtf": { "description": "The genes, as GTF (.gtf or .gtf.gz), from the same source as the genome." },
+    "filter_gtf_script": { "path": "scripts/filter_gtf.py" },
+    "check_pairs_script": { "path": "scripts/check_pairs.py" },
+    "merge_counts_script": { "path": "scripts/merge_counts.py" }
+  },
+  "tables": {
+    "samples": {
+      "description": "One row for each pair of read files. Rows with the same sample name, such as several lanes, are joined. Leave fastq_2 empty for single-end reads.",
+      "key": "sample",
+      "files": ["fastq_1", "fastq_2"],
+      "accepts": { "strandedness": ["auto", "reverse", "forward", "unstranded"] },
+      "from_folder": "fastq",
+      "columns": {
+        "layout": { "if_present": { "column": "fastq_2", "then": "paired", "else": "single" } },
+        "paired_type": {
+          "lookup": { "columns": ["strandedness"], "map": { "auto": "A", "reverse": "ISR", "forward": "ISF", "unstranded": "IU" } }
+        },
+        "single_type": {
+          "lookup": { "columns": ["strandedness"], "map": { "auto": "A", "reverse": "SR", "forward": "SF", "unstranded": "U" } }
+        }
+      }
+    }
+  },
+  "steps": {
+    "filter_gtf": {
+      "env": { "pixi": "envs/tools" },
+      "command": { "script": "python {inputs.script} {inputs.genome} {inputs.gtf} {outputs.gtf}" },
+      "inputs": {
+        "script": { "from": "inputs.filter_gtf_script" },
+        "genome": { "from": "inputs.genome", "stage_as": "genome" },
+        "gtf": { "from": "inputs.gtf", "stage_as": "gtf" }
+      },
+      "outputs": { "gtf": { "path": "genes.gtf" } },
+      "resources": { "cpus": 1, "memory_mb": 2000 }
+    },
+    "transcripts": {
+      "env": { "pixi": "envs/tools" },
+      "command": { "script": "gzip -cdf < {inputs.genome} > tmp/genome.fa && gffread -w {outputs.fasta} -g tmp/genome.fa {inputs.gtf}" },
+      "inputs": {
+        "genome": { "from": "inputs.genome", "stage_as": "genome" },
+        "gtf": { "from": "steps.filter_gtf.outputs.gtf", "stage_as": "genes.gtf" }
+      },
+      "outputs": { "fasta": { "path": "transcripts.fa" } },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    },
+    "salmon_index": {
+      "env": { "pixi": "envs/tools" },
+      "command": { "script": "gzip -cdf < {inputs.genome} > tmp/genome.fa && grep '^>' tmp/genome.fa | cut -d ' ' -f 1 | tr -d '>' > tmp/decoys.txt && cat {inputs.transcripts} tmp/genome.fa > tmp/gentrome.fa && rm tmp/genome.fa && salmon index --threads {params.threads} -t tmp/gentrome.fa -d tmp/decoys.txt -i {outputs.index} --tmpdir tmp/index && rm tmp/gentrome.fa" },
+      "inputs": {
+        "transcripts": { "from": "steps.transcripts.outputs.fasta" },
+        "genome": { "from": "inputs.genome", "stage_as": "genome" }
+      },
+      "params": { "threads": 8 },
+      "outputs": { "index": { "path": "salmon", "kind": "dir" } },
+      "resources": { "cpus": 8, "memory_mb": 22000 }
+    },
+    "fastqc": {
+      "for_each": "samples",
+      "env": { "pixi": "envs/tools" },
+      "variants": {
+        "by": "row.layout",
+        "cases": {
+          "paired": {
+            "command": { "script": "cat {inputs.r1} > tmp/{key}_1.fastq.gz && cat {inputs.r2} > tmp/{key}_2.fastq.gz && mkdir {outputs.reports} && fastqc --threads {params.threads} --dir tmp -o {outputs.reports} tmp/{key}_1.fastq.gz tmp/{key}_2.fastq.gz" },
+            "inputs": { "r2": { "from": "row.fastq_2", "stage_as": "r2/{i}.fastq.gz", "optional": true } }
+          },
+          "single": {
+            "command": { "script": "cat {inputs.r1} > tmp/{key}.fastq.gz && mkdir {outputs.reports} && fastqc --threads {params.threads} --dir tmp -o {outputs.reports} tmp/{key}.fastq.gz" }
+          }
+        }
+      },
+      "inputs": { "r1": { "from": "row.fastq_1", "stage_as": "r1/{i}.fastq.gz" } },
+      "params": { "threads": 2 },
+      "outputs": { "reports": { "path": "{key}", "kind": "dir" } },
+      "resources": { "cpus": 2, "memory_mb": 2000 }
+    },
+    "trim": {
+      "for_each": "samples",
+      "env": { "pixi": "envs/tools" },
+      "variants": {
+        "by": "row.layout",
+        "cases": {
+          "paired": {
+            "command": { "script": "cat {inputs.r1} > tmp/{key}_1.fastq.gz && cat {inputs.r2} > tmp/{key}_2.fastq.gz && python {inputs.check_pairs} tmp/{key}_1.fastq.gz tmp/{key}_2.fastq.gz && trim_galore --cores {params.cores} --paired -o tmp/out tmp/{key}_1.fastq.gz tmp/{key}_2.fastq.gz && mkdir {outputs.reads} {outputs.reports} && mv tmp/out/{key}_1_val_1.fq.gz {outputs.reads}/r1.fq.gz && mv tmp/out/{key}_2_val_2.fq.gz {outputs.reads}/r2.fq.gz && mv tmp/out/*_trimming_report.* {outputs.reports}/" },
+            "inputs": {
+              "check_pairs": { "from": "inputs.check_pairs_script" },
+              "r2": { "from": "row.fastq_2", "stage_as": "r2/{i}.fastq.gz", "optional": true }
+            }
+          },
+          "single": {
+            "command": { "script": "cat {inputs.r1} > tmp/{key}.fastq.gz && trim_galore --cores {params.cores} -o tmp/out tmp/{key}.fastq.gz && mkdir {outputs.reads} {outputs.reports} && mv tmp/out/{key}_trimmed.fq.gz {outputs.reads}/r1.fq.gz && mv tmp/out/*_trimming_report.* {outputs.reports}/" }
+          }
+        }
+      },
+      "inputs": { "r1": { "from": "row.fastq_1", "stage_as": "r1/{i}.fastq.gz" } },
+      "params": { "cores": 4 },
+      "outputs": {
+        "reads": { "path": "reads", "kind": "dir" },
+        "reports": { "path": "{key}", "kind": "dir" }
+      },
+      "resources": { "cpus": 4, "memory_mb": 2000 }
+    },
+    "salmon": {
+      "for_each": "samples",
+      "env": { "pixi": "envs/tools" },
+      "variants": {
+        "by": "row.layout",
+        "cases": {
+          "paired": {
+            "command": { "script": "salmon quant --geneMap {inputs.gtf} --threads {params.threads} --libType={params.libtype} --index {inputs.index} -1 {inputs.reads}/r1.fq.gz -2 {inputs.reads}/r2.fq.gz -o {outputs.quant}" },
+            "params": { "libtype": "{row.paired_type}" }
+          },
+          "single": {
+            "command": { "script": "salmon quant --geneMap {inputs.gtf} --threads {params.threads} --libType={params.libtype} --index {inputs.index} -r {inputs.reads}/r1.fq.gz -o {outputs.quant}" },
+            "params": { "libtype": "{row.single_type}" }
+          }
+        }
+      },
+      "inputs": {
+        "index": { "from": "steps.salmon_index.outputs.index" },
+        "gtf": { "from": "steps.filter_gtf.outputs.gtf", "stage_as": "genes.gtf" },
+        "reads": { "from": "steps.trim.outputs.reads" }
+      },
+      "params": { "threads": 6 },
+      "outputs": { "quant": { "path": "{key}", "kind": "dir" } },
+      "resources": { "cpus": 6, "memory_mb": 20000 }
+    },
+    "merge_counts": {
+      "env": { "pixi": "envs/tools" },
+      "command": { "script": "python {inputs.script} {inputs.gtf} {outputs.counts} {outputs.tpm} {outputs.samples} {inputs.quants}" },
+      "inputs": {
+        "script": { "from": "inputs.merge_counts_script" },
+        "gtf": { "from": "steps.filter_gtf.outputs.gtf", "stage_as": "genes.gtf" },
+        "quants": { "from": "steps.salmon[*].outputs.quant", "stage_as": "quants/{key}" }
+      },
+      "outputs": {
+        "counts": { "path": "gene_counts.tsv" },
+        "tpm": { "path": "gene_tpm.tsv" },
+        "samples": { "path": "samples.tsv" }
+      },
+      "resources": { "cpus": 1, "memory_mb": 2000 }
+    },
+    "multiqc": {
+      "env": { "pixi": "envs/multiqc" },
+      "command": { "script": "HOME=$PWD/tmp MPLCONFIGDIR=$PWD/tmp multiqc --no-data-dir --filename {outputs.report} in" },
+      "inputs": {
+        "fastqc": { "from": "steps.fastqc[*].outputs.reports", "stage_as": "fastqc/{key}" },
+        "trim": { "from": "steps.trim[*].outputs.reports", "stage_as": "trim/{key}" },
+        "salmon": { "from": "steps.salmon[*].outputs.quant", "stage_as": "salmon/{key}" }
+      },
+      "outputs": { "report": { "path": "multiqc_report.html" } },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    }
+  }
+}

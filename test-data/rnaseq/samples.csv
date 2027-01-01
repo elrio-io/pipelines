@@ -1,0 +1,5 @@
+sample,fastq_1,fastq_2,strandedness
+control_1,control_1_1.fastq.gz,control_1_2.fastq.gz,auto
+control_2,control_2_1.fastq.gz,control_2_2.fastq.gz,auto
+treated_1,treated_1_1.fastq.gz,treated_1_2.fastq.gz,auto
+treated_2,treated_2_1.fastq.gz,treated_2_2.fastq.gz,auto

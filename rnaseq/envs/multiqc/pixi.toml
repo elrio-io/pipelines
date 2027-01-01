@@ -1,0 +1,10 @@
+# MultiQC, which writes the quality report.
+[workspace]
+name = "rnaseq-multiqc"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "linux-aarch64"]
+# Only packages published at least 7 days before this was locked.
+exclude-newer = "2026-12-24"
+
+[dependencies]
+multiqc = "1.35.*"
