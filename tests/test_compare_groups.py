@@ -101,6 +101,13 @@ class CompareGroups(unittest.TestCase):
         step = "gene_sets[drug_a_vs_control]"
         self.assertTrue(again["steps"][step]["executed"])
         self.assertEqual(again["steps"][step]["outputs"], self.good["steps"][step]["outputs"])
+        # GSEA writes the date to the minute, so two runs in the same minute agree by luck.
+        folder = self.box.dir / "gsea_again"
+        self.box.elrio("export", again["number"], folder)
+        pages = list(folder.rglob("*.gsea/*.html"))
+        self.assertTrue(pages)
+        for page in pages:
+            self.assertNotRegex(page.read_text(), r"\b[AP]M \d", page.name)
 
     def files(self, run):
         folder = self.box.dir / run["number"]

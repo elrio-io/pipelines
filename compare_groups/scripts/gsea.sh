@@ -1,5 +1,5 @@
-# Tests gene sets with GSEA, and takes the time out of the names of its files, so that the
-# same run gives the same files.
+# Tests gene sets with GSEA, and takes the time out of its files and their names, so that
+# the same run gives the same files.
 #
 #   bash gsea.sh <folder of check.R> <details of normalize.R> <details of compare.R> \
 #     <permutations> <seed> <smallest set> <largest set> <report folder> <table.tsv>
@@ -32,7 +32,8 @@ for file in "$report"/*"$time"*; do
   name=${file##*/}
   mv "$file" "$report/${name//[._]$time/}"
 done
-sed -i -e "s/[._ ]$time//g" -e "/producer_timestamp/d" -e "s#$PWD/##g" "$report"/*.html "$report"/*.rpt
+sed -i -e "s/[._ ]$time//g" -e "/producer_timestamp/d" \
+  -e 's#\(class="date">[^<[]*\)&nbsp\[[^]<]*\]#\1#g' -e "s#$PWD/##g" "$report"/*.html "$report"/*.rpt
 
 # Both of its tables in one, without the columns that are only links.
 printf 'gene_set\thigher_in\tgenes\tes\tnes\tpvalue\tfdr\tfwer\tleading_edge\n' > "$table"
