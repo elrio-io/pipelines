@@ -71,6 +71,7 @@ for (i in seq_along(blocking)) about[[paste0("block", i)]] <- number_levels(samp
 groups <- samples[[comparison$variable]]
 about$group <- number_levels(groups)
 level_of <- function(name) paste0("g", match(name, unique(groups)))
+size_of <- function(name) sum(groups == name)
 
 dds <- DESeqDataSetFromMatrix(round(counts), about, reformulate(names(about), intercept = FALSE))
 lengths_file <- file.path(opt$checked, "lengths.tsv")
@@ -99,9 +100,29 @@ par(mar = c(4.2, 4.2, 0.5, 0.5))
 plotDispEsts(dds)
 invisible(dev.off())
 
-# For GSEA: the group of each sample, the two to compare, and what to shuffle. Its own guide
-# says to shuffle genes when a group has fewer than 7 samples, because so few samples can be
-# shuffled in only a few ways. A name becomes part of file names there.
+# The rest is for GSEA. It knows nothing of blocking, so the normalized counts that it gets
+# are without the differences between blocks. Those are estimated together with the groups by
+# a linear fit to the logarithms, as removeBatchEffect of limma does.
+values <- counts(dds, normalized = TRUE)
+if (length(blocking) > 0) {
+  logs <- log2(values + 0.5)
+  model <- model.matrix(design(dds), as.data.frame(colData(dds)))
+  in_blocks <- grepl("^block", colnames(model))
+  effects <- t(lm.fit(model, t(logs))$coefficients)
+  of_blocks <- effects[, in_blocks, drop = FALSE] %*% t(model[, in_blocks, drop = FALSE])
+  values <- pmax(2^(logs - of_blocks + rowMeans(of_blocks)) - 0.5, 0)
+}
+gct <- file.path(opt$details, "values.gct")
+writeLines(c("#1.2", paste(dim(values), collapse = "\t"), paste(c("NAME", "DESCRIPTION", colnames(values)), collapse = "\t")), gct)
+write.table(
+  data.frame(rownames(values), "NA", values), gct,
+  append = TRUE, sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE
+)
+
+# The group of each sample, the two to compare, and what to shuffle. GSEA can't measure a
+# difference with fewer than 3 samples in a group. Its own guide says to shuffle genes when a
+# group has fewer than 7, because so few samples can be shuffled in only a few ways. A name
+# becomes part of file names there.
 words <- make.unique(gsub("^_+|_+$", "", gsub("[^A-Za-z0-9.]+", "_", unique(groups))), sep = "_")
 words[words == ""] <- paste0("group", which(words == ""))
 word_of <- function(name) words[match(name, unique(groups))]
@@ -109,8 +130,8 @@ writeLines(
   c(paste(length(groups), length(words), 1), paste(c("#", words), collapse = " "), paste(word_of(groups), collapse = " ")),
   file.path(opt$details, "groups.cls")
 )
-smallest <- min(sum(groups == comparison$target), sum(groups == comparison$reference))
-permutation <- if (opt$permutation != "auto") opt$permutation else if (smallest >= 7) "samples" else "genes"
+smallest <- min(size_of(comparison$target), size_of(comparison$reference))
+permutation <- if (smallest < 3) "nothing" else if (opt$permutation != "auto") opt$permutation else if (smallest >= 7) "samples" else "genes"
 writeLines(
   c(word_of(comparison$target), word_of(comparison$reference), permutation, comparison$target, comparison$reference),
   file.path(opt$details, "gsea.txt")

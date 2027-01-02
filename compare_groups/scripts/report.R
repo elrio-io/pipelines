@@ -162,13 +162,25 @@ for (i in seq_len(nrow(comparisons))) {
   sets_file <- file.path("in/gene_sets", paste0(this$id, ".tsv"))
   if (file.exists(sets_file)) {
     sets <- read_text(sets_file, na.strings = c("NA", "---", ""), colClasses = c(gene_set = "character", higher_in = "character"))
-    found <- sets[!is.na(sets$fdr) & sets$fdr <= 0.25, ]
-    found <- found[order(found$fdr, -abs(found$nes), found$gene_set), ]
     shuffled <- readLines(file.path(details, "gsea.txt"))[3]
-    add("<h3>Gene sets</h3><p>GSEA tested ", count(nrow(sets), "gene set", "gene sets"), ", and ", if (nrow(found) == 0) "none" else nrow(found),
-      if (nrow(found) == 1) " has" else " have", " a false discovery rate (FDR) of 25% or less, the limit that GSEA's guide suggests. To see what happens by chance, it shuffled the ",
+    add("<h3>Gene sets</h3>")
+    if (shuffled == "nothing") {
+      sizes <- table(samples[[this$variable]])[c(this$reference, this$target)]
+      add("<p>Gene sets weren't tested, because ", escape(paste(names(sizes)[sizes < 3], "has only", vapply(sizes[sizes < 3], count, "", "sample", "samples"), collapse = " and ")),
+        ". GSEA needs at least 3 in each group.</p>")
+      next
+    }
+    # With shuffled genes, sets of genes that rise and fall together look better than they are.
+    limit <- if (shuffled == "genes") 0.05 else 0.25
+    found <- sets[!is.na(sets$fdr) & sets$fdr <= limit, ]
+    found <- found[order(found$fdr, -abs(found$nes), found$gene_set), ]
+    add("<p>GSEA tested ", count(nrow(sets), "gene set", "gene sets"), ", and ", if (nrow(found) == 0) "none" else nrow(found),
+      if (nrow(found) == 1) " has" else " have", " a false discovery rate (FDR) of ", 100 * limit, "% or less. To see what happens by chance, it shuffled the ",
       shuffled, " ", format(as.numeric(opt$permutations), big.mark = ","), " times.",
-      if (shuffled == "genes") " With shuffled genes, sets of genes that rise and fall together look better than they are, so a limit of 5% is safer." else "", "</p>")
+      if (this$blocking != "") paste0(" It got the counts without the differences between each ", escape(gsub(";", " and ", this$blocking)), "."), "</p>")
+    if (shuffled == "genes" && nrow(found) > 0) {
+      add("<div class=\"note\"><p>Take these gene sets as leads to check. The genes of a set often rise and fall together, and shuffling genes doesn't allow for that, so several of the sets found here can still be there by chance, even those with a very low FDR. With at least 7 samples in each group, GSEA can shuffle the samples, which is more reliable.</p></div>")
+    }
     if (nrow(found) > 0) {
       best <- head(found, 20)
       add(html_table(data.frame(

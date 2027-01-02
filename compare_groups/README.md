@@ -135,10 +135,10 @@ treated_vs_control,group,control,treated,
 | `target` | The other group. A gene that is higher in it has a fold change above 0 |
 | `blocking` | Columns whose effect to allow for, such as `batch`, with `;` between them. Leave it empty if there are none |
 
-Use `blocking` if the samples of each group were prepared on different days, or come from the
-same patients. Each group needs samples from more than one day or patient. If all controls are
-from Monday and all treated samples from Tuesday, nobody can tell the two effects apart, and the
-pipeline says so.
+Use `blocking` if the samples of each group were prepared on different days, or come from the same
+patients. It counts for the genes and for the gene sets. Each group needs samples from more than
+one day or patient. If all controls are from Monday and all treated samples from Tuesday, nobody
+can tell the two effects apart, and the pipeline says so.
 
 ### Run it
 
@@ -161,6 +161,9 @@ human and mouse, and its hallmark sets are a good start. Choose the file with **
 for your species, because the sets have to name genes as `gene_name` in your counts does. If you
 leave the option out, no gene sets are tested.
 
+GSEA needs at least three samples in each group. A comparison with fewer still gets its genes,
+and the report says that its gene sets weren't tested.
+
 ## Read the report
 
 - **How alike the samples are.** Samples of one group should be near each other. One that is
@@ -169,6 +172,13 @@ leave the option out, no gene sets are tested.
 - **The adjusted p-value** allows for testing thousands of genes. Use it, and not `pvalue`.
 - **`NA` as the adjusted p-value** means that DESeq2 didn't test the gene, because it has too few
   reads, or because one sample is far from the others.
+- **Gene sets** are leads to check, above all with fewer than 7 samples in a group. To see what
+  happens by chance, GSEA then shuffles genes, as its guide advises. But the genes of a set often
+  rise and fall together, and shuffling genes doesn't allow for that. In four made-up
+  data sets with three samples in each group and no difference between them, 10 to 18 of 40 sets
+  had a false discovery rate under 5%. With 7 or more samples in each group, GSEA shuffles samples, which is more reliable.
+- **The limit for gene sets** in the report is a false discovery rate of 5% if genes were shuffled,
+  and 25% if samples were. The table of gene sets has all of them.
 - **No gene found** doesn't show that nothing changed. With few samples, only large changes
   can be found.
 
@@ -209,15 +219,18 @@ results:
 - **Genes.** Both found the same changed genes in all four comparisons: 5, 6, 520 and none. No fold
   change differed by more than 0.001, and no adjusted p-value by more than 0.001.
 - **Gene sets.** With samples shuffled, as nf-core does, every score and every false discovery rate
-  of the 24 samples was the same. For this we gave nf-core the gene names from the counts. Its
-  own test takes them from an older list, which lacks about 3,600 of the genes, and the scores then
-  differ a little.
+  of the 24 samples was the same in the comparison without `blocking`. In the one with it, 50 sets
+  had nearly the same scores (correlation 0.99), because nf-core's GSEA ignores `blocking`. For
+  this we gave nf-core the gene names from the counts. Its own test takes them from an older list,
+  which lacks about 3,600 of the genes, and the scores then differ a little.
 
 It differs from nf-core in these ways:
 
 - It uses DESeq2 1.50.2, where nf-core uses 1.34.0.
 - `--gene-set-shuffle` is `auto`, where nf-core always shuffles samples. For nf-core's way, add
   `--gene-set-shuffle samples`.
+- GSEA gets the counts without the differences between the columns in `blocking`. In nf-core it gets
+  them as they are, so that a difference between two batches can look like one between the groups.
 - It has no g:Profiler, because that is a website, and elrio's steps have no internet access. It has
   no limma, no proteins or microarrays, and no Shiny app.
 - Its report is its own, and shorter.

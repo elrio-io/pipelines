@@ -7,6 +7,13 @@ set -euo pipefail
 checked=$1 input=$2 details=$3 permutations=$4 seed=$5 smallest=$6 largest=$7 report=$8 table=$9
 
 { read -r target; read -r reference; read -r shuffle; read -r target_name; read -r reference_name; } < "$details/gsea.txt"
+printf 'gene_set\thigher_in\tgenes\tes\tnes\tpvalue\tfdr\tfwer\tleading_edge\n' > "$table"
+if [ "$shuffle" = nothing ]; then
+  echo "A group has fewer than 3 samples, which is too few for GSEA, so no gene set was tested."
+  mkdir "$report"
+  echo '<!doctype html><title>GSEA</title><p>A group has fewer than 3 samples, which is too few for GSEA, so no gene set was tested.</p>' > "$report/index.html"
+  exit
+fi
 case $shuffle in samples) permute=phenotype ;; *) permute=gene_set ;; esac
 
 work=$PWD/tmp/gsea
@@ -14,7 +21,7 @@ mkdir -p "$work"
 # GSEA keeps settings and temporary files in the home folder.
 export JAVA_TOOL_OPTIONS="-Duser.home=$work -Djava.io.tmpdir=$work"
 gsea-cli GSEA \
-  -res "$input/normalized.gct" -cls "$details/groups.cls#${target}_versus_${reference}" \
+  -res "$details/values.gct" -cls "$details/groups.cls#${target}_versus_${reference}" \
   -gmx "$checked/gene_sets.gmt" -chip "$input/names.chip" -collapse true \
   -permute "$permute" -nperm "$permutations" -rnd_seed "$seed" -set_min "$smallest" -set_max "$largest" \
   -scoring_scheme weighted -metric Signal2Noise -sort real -order descending -norm meandiv \
@@ -36,7 +43,6 @@ sed -i -e "s/[._ ]$time//g" -e "/producer_timestamp/d" \
   -e 's#\(class="date">[^<[]*\)&nbsp\[[^]<]*\]#\1#g' -e "s#$PWD/##g" "$report"/*.html "$report"/*.rpt
 
 # Both of its tables in one, without the columns that are only links.
-printf 'gene_set\thigher_in\tgenes\tes\tnes\tpvalue\tfdr\tfwer\tleading_edge\n' > "$table"
 add() {
   NAME=$2 awk -F '\t' 'NR > 1 { print $1 "\t" ENVIRON["NAME"] "\t" $4 "\t" $5 "\t" $6 "\t" $7 "\t" $8 "\t" $9 "\t" $11 }' \
     "$report/gsea_report_for_$1.tsv" >> "$table"

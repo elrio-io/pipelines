@@ -25,12 +25,12 @@
 # SOFTWARE.
 
 # Leaves out the genes with hardly any reads, and makes the counts of different samples
-# comparable: for charts and for GSEA. DESeq2 itself starts from the filtered counts.
+# comparable, for charts. DESeq2 itself starts from the filtered counts.
 #
 #   Rscript normalize.R checked=<folder of check.R> min_count=1 min_samples=1 \
 #     normalized=… stabilized=… size_factors=… details=<folder>
 #
-# The folder gets the filtered counts, and what GSEA needs.
+# The folder gets the filtered counts, and the names of genes for GSEA.
 
 suppressPackageStartupMessages(library(DESeq2))
 args <- commandArgs(trailingOnly = TRUE)
@@ -79,15 +79,7 @@ write.table(
 stabilize <- if (sum(rowMeans(normalized) > 5) >= 1000) vst else varianceStabilizingTransformation
 write_matrix(assay(stabilize(dds, blind = TRUE)), opt$stabilized)
 
-# GSEA's own formats: the values, and which name each gene ID has.
-gct <- file.path(opt$details, "normalized.gct")
-writeLines(c(
-  "#1.2", paste(dim(normalized), collapse = "\t"), paste(c("NAME", "DESCRIPTION", colnames(normalized)), collapse = "\t")
-), gct)
-write.table(
-  data.frame(rownames(normalized), "NA", normalized), gct,
-  append = TRUE, sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE
-)
+# For GSEA: which name each gene ID has.
 genes <- read.delim(file.path(opt$checked, "genes.tsv"), colClasses = "character", quote = "", comment.char = "", na.strings = character())
 write.table(
   data.frame("Probe Set ID" = genes$gene_id, "Gene Symbol" = genes$gene_name, "Gene Title" = "NA", check.names = FALSE),

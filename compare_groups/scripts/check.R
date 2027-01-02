@@ -131,9 +131,21 @@ for (i in seq_len(nrow(comparisons))) {
   design <- model.matrix(reformulate(names(model), intercept = FALSE), model)
   size <- c(sum(groups == this$reference), sum(groups == this$target))
   if (qr(design)$rank < ncol(design)) {
+    # Would it work with only the samples of these two groups?
+    pair <- droplevels(model[groups %in% c(this$reference, this$target), , drop = FALSE])
+    pair <- pair[vapply(pair, nlevels, 1L) > 1]
+    pair <- model.matrix(reformulate(names(pair), intercept = FALSE), pair)
+    others <- qr(pair)$rank == ncol(pair) && nrow(pair) > ncol(pair)
     problem(
       name, "the samples can't tell the effect of ", this$variable, " from that of ", paste(blocking, collapse = " and "),
-      ", because the two change together"
+      if (others) {
+        paste0(
+          ", because of samples that this comparison doesn't compare. Run it by itself, with a samplesheet that has only ",
+          this$reference, " and ", this$target
+        )
+      } else {
+        ", because the two change together"
+      }
     )
   } else if (nrow(design) <= ncol(design)) {
     problem(name, "there are too few samples. Each group needs at least two, to see how much samples of one group differ")

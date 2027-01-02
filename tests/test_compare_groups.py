@@ -4,6 +4,7 @@ known (test-data/compare_groups)."""
 import concurrent.futures
 import csv
 import math
+import random
 import statistics
 import unittest
 
@@ -127,8 +128,11 @@ class CompareGroups(unittest.TestCase):
 
     def test_the_report_shows_each_comparison(self):
         report = self.box.output(self.good, "report", "report")
-        for text in ("drug_a_vs_control", "drug_b_vs_control", "GENE0553", "RAISED_BY_DRUG_A", "shuffled the genes"):
+        for text in ("drug_a_vs_control", "drug_b_vs_control", "GENE0553", "RAISED_BY_DRUG_A", "shuffled the genes", "can still be there by chance"):
             self.assertIn(text, report)
+        # With shuffled genes, only sets under 5% count as found.
+        self.assertIn("(FDR) of 5% or less", report)
+        self.assertNotIn("25%", report)
         # Three charts of the samples and two for each comparison, all inside the file.
         self.assertEqual(report.count("data:image/png;base64,"), 7)
         self.assertNotIn("http", report)
@@ -179,6 +183,59 @@ class CompareGroups(unittest.TestCase):
         ]
         self.assertLess(errors[0], 0.95 * errors[1])
 
+    def test_a_gene_set_that_differs_only_between_batches_isnt_found_when_the_batch_is_blocked(self):
+        """One of four controls and three of four treated samples are from the second batch, so a
+        difference between the batches looks like one between the groups."""
+        batch = [1, 1, 1, 2, 1, 2, 2, 2]
+        names = [f"{g}_{i}" for g in ("control", "treated") for i in range(1, 5)]
+        sets = {"CHANGED": (0, 50), "BATCH": (50, 100), "ONLY_IN_ONE_BATCH": (100, 130)}
+        sets.update({f"OTHER_{i}": (i, i + 50) for i in range(150, 1000, 50)})
+        made = random.Random(1)
+        counts = [["gene_id", *names]]
+        for gene in range(1000):
+            usual = math.exp(made.uniform(4, 7))
+            row = [f"G{gene}"]
+            for i, b in enumerate(batch):
+                mean = usual * (2 if gene < 50 and i >= 4 else 1)
+                if b == 2 and 50 <= gene < 100:
+                    mean *= 2.5
+                if b == 1 and 100 <= gene < 130:
+                    mean = 0
+                row.append(max(0, round(mean * math.exp(made.gauss(0, 0.17)))))
+            counts.append(row)
+        run = self.compare(
+            counts=self.write("batches.tsv", counts, "\t"),
+            samples=self.write("batches.csv", [["sample", "group", "batch"], *(
+                [name, name.split("_")[0], f"b{b}"] for name, b in zip(names, batch)
+            )]),
+            comparisons=self.write("batches_comparisons.csv", [
+                ["id", "variable", "reference", "target", "blocking"],
+                ["blocked", "group", "control", "treated", "batch"], ["plain", "group", "control", "treated", ""],
+            ]),
+            gene_sets=self.write("batches.gmt", [
+                [name, "made up", *(f"G{i}" for i in range(*genes))] for name, genes in sets.items()
+            ], "\t"),
+        )
+        found = {
+            comparison: {
+                name for name, row in table(self.box.output(run, f"gene_sets[{comparison}]", "table")).items()
+                if float(row["fdr"]) <= 0.05
+            } for comparison in ("blocked", "plain")
+        }
+        self.assertLessEqual({"BATCH", "ONLY_IN_ONE_BATCH"}, found["plain"])
+        self.assertEqual(found["blocked"], {"CHANGED"})
+
+    def test_gene_sets_are_left_out_for_a_group_of_two_and_the_report_says_so(self):
+        samples = [row for row in read_csv(DATA / "samples.csv") if row[0] != "drug_a_3"]
+        run = self.compare(samples=self.write("two.csv", samples), gene_sets=DATA / "gene_sets.gmt")
+        self.assertEqual(run["status"], "succeeded")
+        self.assertEqual(table(self.box.output(run, "gene_sets[drug_a_vs_control]", "table")), {})
+        self.assertEqual(len(table(self.box.output(run, "gene_sets[drug_b_vs_control]", "table"))), 10)
+        report = self.box.output(run, "report", "report")
+        self.assertEqual(report.count("weren't tested, because drug_a has only 2 samples"), 1)
+        self.assertIn("RAISED_BY_DRUG_B", report)
+        self.assertIn("gene_sets/drug_a_vs_control/drug_a_vs_control.gsea/index.html", self.files(run)[1])
+
     def test_settings_change_which_genes_are_used_and_which_count_as_changed(self):
         run = self.compare(
             "--min-count", "100", "--min-samples", "9", "--max-padj", "1e-10", "--min-fold-change", "4", "--shrink", "no"
@@ -203,12 +260,17 @@ class CompareGroups(unittest.TestCase):
             samples=self.write("many.csv", [samples[0], *([f"{s}_{i}", g, b] for i in range(3) for s, g, b in samples[1:])]),
             gene_sets=DATA / "gene_sets.gmt",
         )
-        self.assertIn("shuffled the samples", self.box.output(run, "report", "report"))
+        report = self.box.output(run, "report", "report")
+        self.assertIn("shuffled the samples", report)
+        self.assertIn("(FDR) of 25% or less", report)
 
-    def test_longer_transcripts_in_one_sample_lower_its_normalized_count(self):
+    def test_longer_transcripts_lower_the_normalized_counts_and_the_fold_change(self):
         # Gene lengths that are the same in every sample change nothing. In one gene they aren't.
         lengths = [self.counts[0], *([*r[:2], *[1000] * 9] for r in self.counts[1:])]
         lengths[2][2] = 4000
+        # In another, they are in all three samples of drug A.
+        self.assertNotIn(lengths[18][0], self.changed)
+        lengths[18][5:8] = [4000] * 3
         run = self.compare(lengths=self.write("lengths.tsv", lengths, "\t"))
         with_lengths = table(self.box.output(run, "normalize", "normalized"))
         without = table(self.box.output(self.good, "normalize", "normalized"))
@@ -216,6 +278,9 @@ class CompareGroups(unittest.TestCase):
             for sample, expected in (("control_1", control_1), ("control_2", control_2)):
                 found = float(with_lengths[gene][sample]) / float(without[gene][sample])
                 self.assertAlmostEqual(found, expected, delta=0.02)
+        before, after = (self.results(r, "drug_a_vs_control")["MADEUP00018"] for r in (self.good, run))
+        self.assertAlmostEqual(float(after["log2FoldChange"]) - float(before["log2FoldChange"]), -2, delta=0.4)
+        self.assertLess(float(after["padj"]), 1e-6)
 
     def test_it_takes_the_counts_and_samplesheet_of_the_rnaseq_pipeline(self):
         rows = read_csv(RNASEQ / "samples.csv")
@@ -259,6 +324,10 @@ class CompareGroups(unittest.TestCase):
             "batch_is_group": ({
                 "samples": [samples[0], *([s, g, g] for s, g, _ in samples[1:])],
             }, "can't tell the effect of group from that of batch"),
+            "other_group_alone_in_its_batch": ({
+                "samples": [samples[0], *([s, g, "day9" if g == "drug_b" else b] for s, g, b in samples[1:])],
+                **comparison("x", "group", "control", "drug_a", "batch"),
+            }, "because of samples that this comparison doesn't compare"),
             "one_each": ({
                 "samples": [samples[0], samples[1], samples[4]], **comparison("x", "group", "control", "drug_a", ""),
             }, "too few samples"),
