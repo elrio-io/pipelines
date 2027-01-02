@@ -1,0 +1,10 @@
+# GSEA, which tests gene sets: the version that nf-core/differentialabundance 2.0.0 uses.
+[workspace]
+name = "compare-groups-gsea"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "linux-aarch64"]
+# Only packages published at least 7 days before this was locked.
+exclude-newer = "2026-12-26"
+
+[dependencies]
+gsea = "4.3.2.*"

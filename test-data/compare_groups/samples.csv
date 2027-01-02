@@ -1,0 +1,10 @@
+sample,group,batch
+control_1,control,day1
+control_2,control,day2
+control_3,control,day3
+drug_a_1,drug_a,day1
+drug_a_2,drug_a,day2
+drug_a_3,drug_a,day3
+drug_b_1,drug_b,day1
+drug_b_2,drug_b,day2
+drug_b_3,drug_b,day3

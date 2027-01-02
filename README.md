@@ -6,10 +6,11 @@ bioinformatics.
 | Pipeline | What it does |
 |---|---|
 | [rnaseq](rnaseq/README.md) | Counts the reads of each gene in RNA-seq samples, and checks the quality of the reads |
+| [compare_groups](compare_groups/README.md) | Finds the genes that differ between groups of RNA-seq samples, and tests gene sets |
 
 ## Use one
 
-You need elrio, newer than 0.3.0, and Docker.
+You need elrio 0.5.0 or newer, and Docker.
 
 ```sh
 elrio pipelines add rnaseq github.com/elrio-io/pipelines//rnaseq@rnaseq-v1.0 --version 1.0
@@ -44,8 +45,8 @@ python3 -m unittest discover -v tests
 ```
 
 They use the `elrio` on your `PATH`, or the one that `ELRIO` names, and a database and storage
-of their own. They need Docker and Python 3.9 or newer, and take about 5 minutes the first
-time.
+of their own. They need Docker and Python 3.9 or newer, and take about 10 minutes the
+first time. For one pipeline, add `-p`, as in `-p test_compare_groups.py`.
 
-The pipelines are free and open source, under the [Apache 2.0 license](LICENSE). One script
-comes from nf-core and keeps its MIT license, which is in the file.
+The pipelines are free and open source, under the [Apache 2.0 license](LICENSE). Some
+scripts come from nf-core and keep its MIT license, which is in each file.

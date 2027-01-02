@@ -1,0 +1,116 @@
+{
+  "scheme": 1,
+  "pipeline": "compare_groups",
+  "description": "Finds the genes that differ between groups of RNA-seq samples, from a table of counts such as the one that the rnaseq pipeline makes. It can also test gene sets. It follows the DESeq2 route of nf-core/differentialabundance.",
+  "inputs": {
+    "counts": { "description": "How many reads each gene has in each sample, such as gene_counts.tsv from the rnaseq pipeline. Not TPM." },
+    "gene_sets": { "optional": true, "description": "Gene sets to test, as GMT, such as the hallmark sets of MSigDB. They must name genes as the counts do in gene_name." },
+    "lengths": { "optional": true, "description": "The average length of each gene's transcripts in each sample, such as salmon.merged.gene_lengths.tsv from nf-core/rnaseq." },
+    "check_script": { "path": "scripts/check.R" },
+    "normalize_script": { "path": "scripts/normalize.R" },
+    "compare_script": { "path": "scripts/compare.R" },
+    "gsea_script": { "path": "scripts/gsea.sh" },
+    "report_script": { "path": "scripts/report.R" }
+  },
+  "tables": {
+    "samples": {
+      "description": "One row for each sample, with its name as in the counts, and columns that say what it is, such as its group. The samplesheet of the rnaseq pipeline works too, with such a column added.",
+      "key": "sample"
+    },
+    "comparisons": {
+      "description": "One row for each comparison: the column of the samplesheet to compare (variable), the group to compare with (reference), and the other group (target). In blocking, name columns whose effect to allow for, such as batch, with ; between them, or leave it empty.",
+      "key": "id"
+    }
+  },
+  "settings": {
+    "min_count": { "type": "number", "min": 0, "default": 1, "description": "Use only genes with at least this many reads, in as many samples as the next setting says." },
+    "min_samples": { "type": "number", "min": 1, "default": 1, "description": "How many samples must have that many reads of a gene." },
+    "max_padj": { "type": "text", "default": "0.05", "description": "The highest adjusted p-value of a gene that counts as changed." },
+    "min_fold_change": { "type": "text", "default": "2", "description": "How many times higher or lower a gene must be to count as changed. 1 for any change." },
+    "shrink": { "type": "yes_no", "default": true, "description": "Make the fold changes of genes with few reads smaller, because they are often large by chance." },
+    "gene_set_shuffle": { "type": "choice", "choices": ["auto", "samples", "genes"], "default": "auto", "description": "What GSEA shuffles to see what happens by chance. auto shuffles samples if both groups have at least 7, and genes otherwise." },
+    "gene_set_permutations": { "type": "number", "min": 1, "default": 1000, "description": "How many times GSEA shuffles." },
+    "smallest_gene_set": { "type": "number", "min": 1, "default": 15, "description": "Leave out gene sets with fewer of your genes than this." },
+    "largest_gene_set": { "type": "number", "min": 1, "default": 500, "description": "Leave out gene sets with more of your genes than this." },
+    "seed": { "type": "number", "min": 0, "default": 10, "description": "Where GSEA's random numbers start. The same number gives the same result." }
+  },
+  "steps": {
+    "check": {
+      "env": { "pixi": "envs/r" },
+      "command": { "script": "LC_ALL=C.UTF-8 Rscript {inputs.script} counts={inputs.counts} samples={inputs.samples} comparisons={inputs.comparisons} gene_sets={inputs.gene_sets} lengths={inputs.lengths} smallest_set={settings.smallest_gene_set} largest_set={settings.largest_gene_set} out={outputs.checked}" },
+      "inputs": {
+        "script": { "from": "inputs.check_script" },
+        "counts": { "from": "inputs.counts", "stage_as": "counts" },
+        "samples": { "from": "tables.samples", "stage_as": "samples.csv" },
+        "comparisons": { "from": "tables.comparisons", "stage_as": "comparisons.csv" },
+        "gene_sets": { "from": "inputs.gene_sets", "stage_as": "gene_sets", "optional": true },
+        "lengths": { "from": "inputs.lengths", "stage_as": "lengths", "optional": true }
+      },
+      "outputs": { "checked": { "path": "checked", "kind": "dir" } },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    },
+    "normalize": {
+      "env": { "pixi": "envs/r" },
+      "command": { "script": "LC_ALL=C.UTF-8 Rscript {inputs.script} checked={inputs.checked} min_count={settings.min_count} min_samples={settings.min_samples} normalized={outputs.normalized} stabilized={outputs.stabilized} size_factors={outputs.size_factors} details={outputs.details}" },
+      "inputs": {
+        "script": { "from": "inputs.normalize_script" },
+        "checked": { "from": "steps.check.outputs.checked" }
+      },
+      "outputs": {
+        "normalized": { "path": "normalized_counts.tsv" },
+        "stabilized": { "path": "stabilized_counts.tsv", "result": true },
+        "size_factors": { "path": "size_factors.tsv", "result": true },
+        "details": { "path": "details", "kind": "dir" }
+      },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    },
+    "compare": {
+      "for_each": "comparisons",
+      "env": { "pixi": "envs/r" },
+      "command": { "script": "LC_ALL=C.UTF-8 Rscript {inputs.script} id={key} checked={inputs.checked} counts={inputs.normalized}/filtered_counts.tsv shrink={settings.shrink} min_fold_change={settings.min_fold_change} max_padj={settings.max_padj} permutation={settings.gene_set_shuffle} results={outputs.results} changed={outputs.changed} details={outputs.details}" },
+      "inputs": {
+        "script": { "from": "inputs.compare_script" },
+        "checked": { "from": "steps.check.outputs.checked" },
+        "normalized": { "from": "steps.normalize.outputs.details", "stage_as": "normalized" }
+      },
+      "outputs": {
+        "results": { "path": "{key}.tsv", "result": true },
+        "changed": { "path": "{key}.changed.tsv" },
+        "details": { "path": "{key}", "kind": "dir" }
+      },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    },
+    "gene_sets": {
+      "for_each": "comparisons",
+      "env": { "pixi": "envs/gsea" },
+      "command": { "script": "bash {inputs.script} {inputs.checked} {inputs.input} {inputs.details} {settings.gene_set_permutations} {settings.seed} {settings.smallest_gene_set} {settings.largest_gene_set} {outputs.report} {outputs.table}" },
+      "inputs": {
+        "script": { "from": "inputs.gsea_script" },
+        "given": { "from": "inputs.gene_sets", "stage_as": "given" },
+        "checked": { "from": "steps.check.outputs.checked" },
+        "input": { "from": "steps.normalize.outputs.details" },
+        "details": { "from": "steps.compare.outputs.details" }
+      },
+      "outputs": {
+        "table": { "path": "{key}.gene_sets.tsv", "result": true },
+        "report": { "path": "{key}.gsea", "kind": "dir" }
+      },
+      "resources": { "cpus": 1, "memory_mb": 6000 }
+    },
+    "report": {
+      "env": { "pixi": "envs/r" },
+      "command": { "script": "LC_ALL=C.UTF-8 TMPDIR=$PWD/tmp Rscript {inputs.script} checked={inputs.checked} size_factors={inputs.size_factors} stabilized={inputs.stabilized} report={outputs.report} shrink={settings.shrink} min_fold_change={settings.min_fold_change} max_padj={settings.max_padj} min_count={settings.min_count} min_samples={settings.min_samples} permutations={settings.gene_set_permutations} seed={settings.seed}" },
+      "inputs": {
+        "script": { "from": "inputs.report_script" },
+        "checked": { "from": "steps.check.outputs.checked" },
+        "size_factors": { "from": "steps.normalize.outputs.size_factors" },
+        "stabilized": { "from": "steps.normalize.outputs.stabilized" },
+        "results": { "from": "steps.compare[*].outputs.results", "stage_as": "results/{key}.tsv" },
+        "details": { "from": "steps.compare[*].outputs.details", "stage_as": "details/{key}" },
+        "gene_sets": { "from": "steps.gene_sets[*].outputs.table", "stage_as": "gene_sets/{key}.tsv", "optional": true }
+      },
+      "outputs": { "report": { "path": "report.html" } },
+      "resources": { "cpus": 1, "memory_mb": 4000 }
+    }
+  }
+}

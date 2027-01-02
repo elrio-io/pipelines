@@ -1,0 +1,13 @@
+# DESeq2, which compares the groups, ashr, which it uses to shrink fold changes, and
+# ggplot2, which draws the charts.
+[workspace]
+name = "compare-groups-r"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "linux-aarch64"]
+# Only packages published at least 7 days before this was locked.
+exclude-newer = "2026-12-26"
+
+[dependencies]
+bioconductor-deseq2 = "1.50.2.*"
+r-ashr = "2.2_63.*"
+r-ggplot2 = "4.0.5.*"

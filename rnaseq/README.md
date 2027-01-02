@@ -1,8 +1,8 @@
 # Count genes in RNA-seq samples
 
 This pipeline takes the FASTQ files of your samples and gives you
-a table of how many reads each gene has, and a report on the quality of the reads. This page
-also shows how to compare two groups of samples in R.
+a table of how many reads each gene has, and a report on the quality of the reads. To
+compare groups of samples afterwards, use [compare_groups](../compare_groups/README.md).
 
 This page starts with a small test that takes about ten minutes, most of it a download.
 Then it shows how to use your own samples.
@@ -78,27 +78,10 @@ gene, such as RIMBP3 and RIMBP3B, so nobody can tell for certain which one a rea
 
 ## 4. Compare the two groups
 
-The pipeline itself doesn't compare samples. You can do that in R, with
-[DESeq2](https://bioconductor.org/packages/DESeq2). Download `gene_counts.tsv` from the run's
-page, and in R, in the folder where it is:
-
-```r
-library(DESeq2)
-table <- read.delim("gene_counts.tsv", row.names = "gene_id", check.names = FALSE)
-counts <- round(table[, -1])   # without the gene names, and as whole numbers
-samples <- data.frame(group = factor(c("control", "control", "treated", "treated")))
-result <- results(DESeq(DESeqDataSetFromMatrix(counts, samples, ~ group)))
-result$gene_name <- table[rownames(result), "gene_name"]
-changed <- result[which(result$padj < 0.05), ]
-changed[order(changed$padj), c("gene_name", "log2FoldChange", "padj")]
-```
-
-For your own samples, write the group of each column, in the order of the columns. The
-counts have to be rounded because salmon shares a read between the genes that it fits, and
-DESeq2 takes only whole numbers.
-
-You should see 20 genes, with SYN3, NUP50 and POTEH at the top. Those are the 20 that we
-changed, listed in `test-data/rnaseq/changed_genes.tsv`.
+This pipeline doesn't compare samples. [compare_groups](../compare_groups/README.md#use-your-own-samples)
+does. It takes `gene_counts.tsv`, and its guide goes on from this test. Of these samples it finds
+20 genes, with SYN3, NUP50 and POTEH at the top. Those are the 20 that we changed, listed in
+`test-data/rnaseq/changed_genes.tsv`.
 
 ## Use your own samples
 

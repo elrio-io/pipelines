@@ -1,8 +1,8 @@
 name: Test
 
-# Runs each pipeline on samples with known answers: with the newest release of elrio on
-# every change, and also with elrio's main branch on Mondays, so that a change to elrio
-# that breaks a pipeline is noticed before it is released.
+# Runs each pipeline on samples with known answers, each on a machine of its own: with the
+# newest release of elrio on every change, and also with elrio's main branch on Mondays, so
+# that a change to elrio that breaks a pipeline is noticed before it is released.
 on:
   pull_request:
   push:
@@ -18,17 +18,25 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pipeline: [rnaseq, compare_groups]
     steps:
       - uses: actions/checkout@v7
       - run: curl -fsSL https://github.com/elrio-io/elrio/releases/latest/download/install.sh | sh
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: elrio --version
-      - run: python3 -m unittest discover -v tests
+      - run: python3 -m unittest discover -v -p "test_${{ matrix.pipeline }}.py" tests
 
   elrio-main:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        pipeline: [rnaseq, compare_groups]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -37,6 +45,6 @@ jobs:
           path: elrio
       - run: cargo build -p cli
         working-directory: elrio
-      - run: python3 -m unittest discover -v tests
+      - run: python3 -m unittest discover -v -p "test_${{ matrix.pipeline }}.py" tests
         env:
           ELRIO: ${{ github.workspace }}/elrio/target/debug/elrio
