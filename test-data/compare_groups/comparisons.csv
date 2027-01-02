@@ -1,0 +1,3 @@
+id,variable,reference,target,blocking
+drug_a_vs_control,group,control,drug_a,batch
+drug_b_vs_control,group,control,drug_b,batch
